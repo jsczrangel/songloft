@@ -1,0 +1,121 @@
+name: Build Homelab Image
+
+# 在 fork 上构建并推送自用的 homelab 镜像到 GHCR（linux/amd64 完整版，嵌入 Lynx Web）。
+# 参考上游 release.yml 的 build-frontend + docker-build-push 两个 job 的最小组合。
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - homelab
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-homelab-image
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/songloft
+
+jobs:
+  build-and-push:
+    name: Build & Push linux/amd64
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      # 上游只初始化构建需要的两个子模块（其余子模块不参与镜像构建）。
+      - name: Init submodules (player-lynx + pkg/tag)
+        run: |
+          git submodule update --init --recursive -- clients/player-lynx
+          git submodule update --init --recursive -- pkg/tag
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: clients/player-lynx/pnpm-lock.yaml
+
+      - name: Set build metadata
+        id: meta
+        run: |
+          VERSION=$(sed -n 's/^VERSION ?= //p' Makefile | head -n 1 | tr -d '[:space:]')
+          if [ -z "${VERSION}" ]; then
+            echo "::error::无法从 Makefile 解析 VERSION"
+            exit 1
+          fi
+          GIT_COMMIT=$(git rev-parse HEAD)
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          BUILD_TIME=$(date -u '+%Y-%m-%d_%H:%M:%S')
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "git_commit=${GIT_COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "build_time=${BUILD_TIME}" >> "$GITHUB_OUTPUT"
+          echo "VERSION=${VERSION} GIT_COMMIT=${GIT_COMMIT} SHORT_SHA=${SHORT_SHA} BUILD_TIME=${BUILD_TIME}"
+
+      # Dockerfile 里的完整版会 go:embed clients/player-build/web-embedded，
+      # 该目录不在仓库中，必须先构建 Lynx Web（嵌入模式）。
+      - name: Build Lynx Web (embedded mode)
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          GIT_COMMIT: ${{ steps.meta.outputs.git_commit }}
+          BUILD_TIME: ${{ steps.meta.outputs.build_time }}
+        run: make build-frontend-web-embedded
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 上游 Dockerfile 的 FROM 引用 ghcr.io/songloft-org/songloft-base-*，
+      # 这些包是私有的（匿名拉取返回 401），fork 的 GITHUB_TOKEN 无权访问。
+      # 这里只在构建时把三处基础镜像替换为 release.yml 同步它们所用的公开上游源，
+      # 不修改仓库内 Dockerfile；alpine 的 digest 固定在原值（docker.io 仍可拉取）。
+      - name: Prepare Dockerfile with public base images
+        run: |
+          sed \
+            -e 's#ghcr.io/songloft-org/songloft-base-golang:#docker.io/library/golang:#g' \
+            -e 's#ghcr.io/songloft-org/songloft-base-alpine:#docker.io/library/alpine:#g' \
+            -e 's#ghcr.io/songloft-org/songloft-base-ffmpeg:#docker.io/hanxi/ffmpeg:#g' \
+            Dockerfile > Dockerfile.homelab
+          grep -n '^FROM' Dockerfile.homelab
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.homelab
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:homelab
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:homelab-${{ steps.meta.outputs.short_sha }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            GIT_COMMIT=${{ steps.meta.outputs.git_commit }}
+            BUILD_TIME=${{ steps.meta.outputs.build_time }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
