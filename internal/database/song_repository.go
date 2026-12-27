@@ -459,24 +459,26 @@ func (r *SongRepository) UpsertRemote(ctx context.Context, song *models.Song) er
 		return nil
 	}
 
-	// 仍是 remote：source_data / cover_url / 文本元数据始终覆盖；duration / lyric / lyric_remote_url / year / genre 仅在新值非空时更新。
+	// 仍是 remote：source_data / 文本元数据始终覆盖；cover_url / duration / lyric / lyric_remote_url / year / genre
+	// 仅在新值非空（或大于 0）时更新，避免后续导入的空值清掉已有封面等元数据。
 	if err := r.queries.UpdateRemoteSongMutable(ctx, sqlc.UpdateRemoteSongMutableParams{
 		Title:          song.Title,
 		Artist:         song.Artist,
 		Album:          song.Album,
+		Column4:        song.CoverURL,
 		CoverUrl:       song.CoverURL,
 		SourceData:     song.SourceData,
-		Column6:        song.Duration,
+		Column7:        song.Duration,
 		Duration:       song.Duration,
-		Column8:        song.Lyric,
+		Column9:        song.Lyric,
 		Lyric:          song.Lyric,
-		Column10:       song.LyricSource,
+		Column11:       song.LyricSource,
 		LyricSource:    song.LyricSource,
-		Column12:       song.LyricRemoteURL,
+		Column13:       song.LyricRemoteURL,
 		LyricRemoteUrl: song.LyricRemoteURL,
-		Column14:       int64(song.Year),
+		Column15:       int64(song.Year),
 		Year:           int64(song.Year),
-		Column16:       song.Genre,
+		Column17:       song.Genre,
 		Genre:          song.Genre,
 		ID:             existingID,
 	}); err != nil {

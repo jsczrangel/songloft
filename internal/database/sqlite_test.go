@@ -1828,6 +1828,78 @@ func TestUpsertRemoteSongDedup(t *testing.T) {
 	}
 }
 
+// TestUpsertRemoteSongPreservesCoverOnEmpty 验证重复导入 remote 歌曲时，
+// 空 cover_url 不会清掉已有封面；非空值仍正常覆盖。
+func TestUpsertRemoteSongPreservesCoverOnEmpty(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+	ctx := context.Background()
+
+	first := &models.Song{
+		Type:            models.TypeRemote,
+		Title:           "晴天",
+		Artist:          "周杰伦",
+		Album:           "叶惠美",
+		CoverURL:        "https://example.com/cover-old.jpg",
+		PluginEntryPath: "lxmusic-e1",
+		SourceData:      `{"id":"186016"}`,
+		DedupKey:        "wy:186016",
+	}
+	if err := db.SongRepository().UpsertRemote(ctx, first); err != nil {
+		t.Fatalf("first UpsertRemote error: %v", err)
+	}
+
+	// 来自 legacy 搜索的重复导入：封面为空，不能清掉已有封面。
+	emptyCover := &models.Song{
+		Type:            models.TypeRemote,
+		Title:           "晴天",
+		Artist:          "周杰伦",
+		Album:           "叶惠美",
+		CoverURL:        "",
+		PluginEntryPath: "lxmusic-e1",
+		SourceData:      `{"id":"186016","quality":"standard"}`,
+		DedupKey:        "wy:186016",
+	}
+	if err := db.SongRepository().UpsertRemote(ctx, emptyCover); err != nil {
+		t.Fatalf("empty-cover UpsertRemote error: %v", err)
+	}
+	if emptyCover.ID != first.ID {
+		t.Fatalf("dedup miss: want id=%d, got id=%d", first.ID, emptyCover.ID)
+	}
+	got, err := db.SongRepository().GetByID(ctx, first.ID)
+	if err != nil {
+		t.Fatalf("GetByID error: %v", err)
+	}
+	if got.CoverURL != "https://example.com/cover-old.jpg" {
+		t.Errorf("empty cover_url cleared existing cover: got %q", got.CoverURL)
+	}
+	if got.SourceData != emptyCover.SourceData {
+		t.Errorf("source_data not updated: got %q", got.SourceData)
+	}
+
+	// 非空封面仍应正常覆盖。
+	newCover := &models.Song{
+		Type:            models.TypeRemote,
+		Title:           "晴天",
+		Artist:          "周杰伦",
+		Album:           "叶惠美",
+		CoverURL:        "https://example.com/cover-new.jpg",
+		PluginEntryPath: "lxmusic-e1",
+		SourceData:      `{"id":"186016"}`,
+		DedupKey:        "wy:186016",
+	}
+	if err := db.SongRepository().UpsertRemote(ctx, newCover); err != nil {
+		t.Fatalf("new-cover UpsertRemote error: %v", err)
+	}
+	got, err = db.SongRepository().GetByID(ctx, first.ID)
+	if err != nil {
+		t.Fatalf("GetByID error: %v", err)
+	}
+	if got.CoverURL != "https://example.com/cover-new.jpg" {
+		t.Errorf("non-empty cover_url not updated: got %q", got.CoverURL)
+	}
+}
+
 // TestListRandomSongs 验证 ListRandom 返回随机歌曲完整对象：
 //   - limit 控制返回数量
 //   - 过滤条件生效

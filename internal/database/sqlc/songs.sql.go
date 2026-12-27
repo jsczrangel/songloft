@@ -1030,7 +1030,7 @@ UPDATE songs SET
     title = ?,
     artist = ?,
     album = ?,
-    cover_url = ?,
+    cover_url = CASE WHEN ? != '' THEN ? ELSE cover_url END,
     source_data = ?,
     duration = CASE WHEN ? > 0 THEN ? ELSE duration END,
     lyric = CASE WHEN ? != '' THEN ? ELSE lyric END,
@@ -1045,19 +1045,20 @@ type UpdateRemoteSongMutableParams struct {
 	Title          string
 	Artist         string
 	Album          string
+	Column4        interface{}
 	CoverUrl       string
 	SourceData     string
-	Column6        interface{}
+	Column7        interface{}
 	Duration       float64
-	Column8        interface{}
+	Column9        interface{}
 	Lyric          string
-	Column10       interface{}
+	Column11       interface{}
 	LyricSource    string
-	Column12       interface{}
+	Column13       interface{}
 	LyricRemoteUrl string
-	Column14       interface{}
+	Column15       interface{}
 	Year           int64
-	Column16       interface{}
+	Column17       interface{}
 	Genre          string
 	ID             int64
 }
@@ -1067,19 +1068,20 @@ func (q *Queries) UpdateRemoteSongMutable(ctx context.Context, arg UpdateRemoteS
 		arg.Title,
 		arg.Artist,
 		arg.Album,
+		arg.Column4,
 		arg.CoverUrl,
 		arg.SourceData,
-		arg.Column6,
+		arg.Column7,
 		arg.Duration,
-		arg.Column8,
+		arg.Column9,
 		arg.Lyric,
-		arg.Column10,
+		arg.Column11,
 		arg.LyricSource,
-		arg.Column12,
+		arg.Column13,
 		arg.LyricRemoteUrl,
-		arg.Column14,
+		arg.Column15,
 		arg.Year,
-		arg.Column16,
+		arg.Column17,
 		arg.Genre,
 		arg.ID,
 	)

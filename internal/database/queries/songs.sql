@@ -97,7 +97,7 @@ UPDATE songs SET
     title = ?,
     artist = ?,
     album = ?,
-    cover_url = ?,
+    cover_url = CASE WHEN ? != '' THEN ? ELSE cover_url END,
     source_data = ?,
     duration = CASE WHEN ? > 0 THEN ? ELSE duration END,
     lyric = CASE WHEN ? != '' THEN ? ELSE lyric END,

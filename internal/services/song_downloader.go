@@ -50,9 +50,10 @@ type SongDownloadOptions struct {
 
 // SongDownloadResult 下载结果
 type SongDownloadResult struct {
-	Path   string `json:"path"`
-	Status string `json:"status"`
-	Error  string `json:"error,omitempty"`
+	Path     string   `json:"path"`
+	Status   string   `json:"status"`
+	Error    string   `json:"error,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // SongDownloader 歌曲下载服务（将远程歌曲下载到本地音乐库）
@@ -189,6 +190,7 @@ func (d *SongDownloader) Download(ctx context.Context, songID int64, opts SongDo
 		return nil, fmt.Errorf("copy to target: %w", err)
 	}
 
+	var warnings []string
 	if opts.EmbedMetadata {
 		// URL 歌词：下载时拉取并写入文件，同时缓存到 DB
 		if song.LyricSource == models.LyricSourceURL && song.LyricRemoteURL != "" && d.lyricFetcher != nil {
@@ -196,6 +198,7 @@ func (d *SongDownloader) Download(ctx context.Context, songID int64, opts SongDo
 			if err != nil {
 				slog.Warn("download: fetch url lyrics failed, skipping",
 					"songId", songID, "url", song.LyricRemoteURL, "error", err)
+				warnings = append(warnings, fmt.Sprintf("url lyrics fetch failed: %v", err))
 			} else if payload.Lyric != "" {
 				song.Lyric = payload.MarshalString()
 				song.LyricSource = models.LyricSourceEmbedded
@@ -203,8 +206,16 @@ func (d *SongDownloader) Download(ctx context.Context, songID int64, opts SongDo
 			}
 		}
 
-		status := WriteCacheSongTags(destPath, song, d.downloadClient)
-		slog.Debug("download: metadata embed", "songId", songID, "status", status)
+		embed := writeCacheSongTags(destPath, song, d.downloadClient)
+		warnings = append(warnings, embed.Warnings...)
+		if embed.Status == FileWriteFailed || len(embed.Warnings) > 0 {
+			// 封面/标签问题不阻断下载成功，但必须可见；同时经 Warnings 返回给调用方。
+			slog.Warn("download: metadata embed incomplete",
+				"songId", songID, "stage", "embed_metadata", "status", embed.Status,
+				"path", destPath, "error", strings.Join(embed.Warnings, "; "))
+		} else {
+			slog.Debug("download: metadata embed", "songId", songID, "status", embed.Status)
+		}
 	}
 
 	// 写库与转码使用各自的独立预算：转码超时后原格式文件已经写出，若复用同一个
@@ -221,8 +232,9 @@ func (d *SongDownloader) Download(ctx context.Context, songID int64, opts SongDo
 	}
 
 	return &SongDownloadResult{
-		Path:   destPath,
-		Status: "ok",
+		Path:     destPath,
+		Status:   "ok",
+		Warnings: warnings,
 	}, nil
 }
 
