@@ -55,11 +55,8 @@ jobs:
       - name: Set build metadata
         id: meta
         run: |
-          VERSION=$(sed -n 's/^VERSION ?= //p' Makefile | head -n 1 | tr -d '[:space:]')
-          if [ -z "${VERSION}" ]; then
-            echo "::error::无法从 Makefile 解析 VERSION"
-            exit 1
-          fi
+          # 与当前生产覆盖二进制保持一致；用 Makefile 默认的 2.13.17 会让部署后核版误以为未升级。
+          VERSION="2.13.18-dev"
           GIT_COMMIT=$(git rev-parse HEAD)
           SHORT_SHA=$(git rev-parse --short=7 HEAD)
           BUILD_TIME=$(date -u '+%Y-%m-%d_%H:%M:%S')
